@@ -3,69 +3,54 @@ cursor:
   subagentId: "bc-7a47543c-8962-5313-928a-e27e5ce04444"
 ---
 
-# West Alexandria shipping (governorate UX)
+# West Alexandria shipping + simplified checkout
 
 **Site:** [yourgreen.shop](https://yourgreen.shop)  
 **Task:** GRN-14  
 **When:** 15 Dec 2026 (Africa/Cairo)  
-**Status:** Live — checkout uses governorate options; optional منطقة text field removed
+**Status:** Live
 
-## Current product UX
+## Checkout fields (simplified)
 
-Governorate (state) dropdown offers:
+Visible essentials only:
 
-| Option | Code | Shipping |
-|--------|------|----------|
-| **الإسكندرية** | `EGALX` | Normal Alex flat rate **60 EGP** (`flat_rate:2`) |
-| **الإسكندرية - غرب** | `EGALX_WEST` | CSF west price **120 EGP** (first enabled `alex_district_shipping` row) |
+| Field | Notes |
+|-------|--------|
+| الاسم الأول / الأخير | Required |
+| الهاتف | Required |
+| رقم الواتساب | Optional (pre-existing shop field) |
+| البريد الإلكتروني | Required |
+| العنوان | Street / area / house number |
+| **المحافظة** | Includes **الإسكندرية** and **الإسكندرية - غرب** |
 
-- The earlier optional **منطقة** text field is **removed/hidden** (was confusing next to المدينة / المنطقة).
-- Other governorates unchanged.
-- Zone **76** still unused as source of truth (U2 follow-up).
+Hidden / removed clutter: company, country (fixed EG), apartment, city, postcode, district/منطقة text, order notes.
 
-## How it works
+WC options: `woocommerce_checkout_company_field` and `address_2` set to `hidden`.
 
-1. `woocommerce_states` adds `EGALX_WEST` → «الإسكندرية - غرب» immediately after `EGALX`.
-2. `woocommerce_cart_shipping_packages` remaps package destination `EGALX_WEST` → `EGALX` so zone 2 still matches, and sets package flag `grn_west_alex`.
-3. `woocommerce_package_rates` sees that flag and sets Alexandria `flat_rate` cost to `grn_west_alex_get_west_price()` (CSF).
-4. Order address still stores `EGALX_WEST` when the customer chose west.
+## Shipping
 
-## CSF admin (price config preserved)
+| محافظة | Code | Rate |
+|--------|------|------|
+| الإسكندرية | `EGALX` | **60 EGP** (`flat_rate:2`) |
+| الإسكندرية - غرب | `EGALX_WEST` | **120 EGP** (CSF `alex_district_shipping` first enabled price) |
 
-Option key: `_prowpsite_options['alex_district_shipping']`  
-Seed rows (enabled @ 120): العامريه، العجمى، الورديان.
+Implementation: remap `EGALX_WEST` → Alex zone for matching; override cost via `woocommerce_package_rates`. CSF group kept for admin price config.
 
-Runtime uses the **first enabled row’s price** as the flat west rate (still 120 with current seed). District names in the group are admin reference only; checkout no longer matches free-text منطقة.
+## Deploy
 
-CSF section still registered from the child theme (`CSF::createSection( '_prowpsite_options', … )`) because privileged Codestar plugin file tools remain off.
+`wp-content/themes/shoptimizer-child-theme/functions.php`
 
-## Deploy location
-
-`wp-content/themes/shoptimizer-child-theme/functions.php` (String Locator)
-
-Store copies:
+Copies:
 
 - `/cursor/stores/bc-2ace36e9-8513-415e-8c21-d50842b50ce0/internal/grn-west-alex-functions.php`
-- Repo follow-up: `shipping/` on branch `cursor/west-alex-governorate-ux-6b06`
+- Repo `shipping/` on `cursor/west-alex-governorate-ux-6b06` (PR #2)
 
-## Verification (15 Dec 2026)
+## Verification
 
-Admin REST `GET /wp-json/grn/v1/west-alex-shipping?state=…`:
-
-| State | `flat_rate:2` cost |
-|-------|--------------------|
-| `EGALX_WEST` | **120** |
-| `EGALX` | **60** |
-
-Countries API lists `EGALX_WEST` / «الإسكندرية - غرب» directly after الإسكندرية.
-
-## History
-
-- **v1:** منطقة text field + district name match → 120 (worked in calc; UX rejected on checkout).
-- **v2 (this):** governorate dropdown الإسكندرية vs الإسكندرية - غرب; text field removed.
+- Checkout UI: only essential fields; المحافظة lists الإسكندرية then الإسكندرية - غرب.
+- REST: `EGALX_WEST` → 120; `EGALX` → 60.
 
 ## Follow-ups
 
-- **U2:** Remove overlapping `EG:EGALX` from zone 76 when owners confirm.
-- Confirm CSF panel section visibility under `prowpsite_panel` in wp-admin.
-- If a third-party city/المنطقة plugin still shows a redundant Alexandria-only dropdown, that is outside this override (report separately if still confusing).
+- U2: zone 76 `EG:EGALX` overlap cleanup.
+- Close PR #1 if still open (superseded by #2).

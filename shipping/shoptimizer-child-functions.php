@@ -151,31 +151,209 @@ function grn_west_alex_add_state( $states ) {
 }
 
 /**
- * Remove leftover optional منطقة text fields from earlier UX.
+ * Simplify checkout to essential fields only.
+ * Keep: name, phone, email, address_1, state (المحافظة), optional WhatsApp.
+ * Hide: company, country, address_2, city, postcode, district clutter, order notes.
  *
  * @param array $fields Checkout fields.
  * @return array
  */
-add_filter( 'woocommerce_checkout_fields', 'grn_west_alex_remove_district_fields', 100 );
-function grn_west_alex_remove_district_fields( $fields ) {
-	if ( isset( $fields['billing']['billing_district'] ) ) {
-		unset( $fields['billing']['billing_district'] );
+add_filter( 'woocommerce_checkout_fields', 'grn_west_alex_simplify_checkout_fields', 100 );
+function grn_west_alex_simplify_checkout_fields( $fields ) {
+	$hide_billing = array(
+		'billing_company',
+		'billing_country',
+		'billing_address_2',
+		'billing_city',
+		'billing_postcode',
+		'billing_district',
+	);
+	foreach ( $hide_billing as $key ) {
+		if ( isset( $fields['billing'][ $key ] ) ) {
+			$fields['billing'][ $key ]['required'] = false;
+			$fields['billing'][ $key ]['class'][]  = 'grn-checkout-hidden';
+			// Prefer unset so classic checkout does not render the row.
+			unset( $fields['billing'][ $key ] );
+		}
 	}
-	if ( isset( $fields['shipping']['shipping_district'] ) ) {
-		unset( $fields['shipping']['shipping_district'] );
+
+	$hide_shipping = array(
+		'shipping_company',
+		'shipping_country',
+		'shipping_address_2',
+		'shipping_city',
+		'shipping_postcode',
+		'shipping_district',
+	);
+	foreach ( $hide_shipping as $key ) {
+		if ( isset( $fields['shipping'][ $key ] ) ) {
+			unset( $fields['shipping'][ $key ] );
+		}
+	}
+
+	if ( isset( $fields['order']['order_comments'] ) ) {
+		unset( $fields['order']['order_comments'] );
+	}
+
+	// State = governorate (was confusingly labeled المنطقة in Arabic WC).
+	if ( isset( $fields['billing']['billing_state'] ) ) {
+		$fields['billing']['billing_state']['label']    = 'المحافظة';
+		$fields['billing']['billing_state']['required'] = true;
+		$fields['billing']['billing_state']['priority'] = 70;
+	}
+	if ( isset( $fields['shipping']['shipping_state'] ) ) {
+		$fields['shipping']['shipping_state']['label']    = 'المحافظة';
+		$fields['shipping']['shipping_state']['required'] = true;
+	}
+
+	if ( isset( $fields['billing']['billing_address_1'] ) ) {
+		$fields['billing']['billing_address_1']['label']       = 'العنوان';
+		$fields['billing']['billing_address_1']['placeholder'] = 'الشارع / الحي / رقم المنزل';
+		$fields['billing']['billing_address_1']['priority']    = 60;
+	}
+
+	// Sensible field order: names → phone → WhatsApp → email → address → governorate.
+	$priorities = array(
+		'billing_first_name' => 10,
+		'billing_last_name'  => 20,
+		'billing_phone'      => 30,
+		'billing_whatsapp_number' => 35,
+		'billing_email'      => 40,
+		'billing_address_1'  => 60,
+		'billing_state'      => 70,
+	);
+	foreach ( $priorities as $key => $priority ) {
+		if ( isset( $fields['billing'][ $key ] ) ) {
+			$fields['billing'][ $key ]['priority'] = $priority;
+		}
+	}
+
+	return $fields;
+}
+
+/**
+ * Default hidden address bits so WC validation / packages stay happy.
+ */
+add_filter( 'woocommerce_checkout_posted_data', 'grn_west_alex_fill_hidden_address', 20 );
+function grn_west_alex_fill_hidden_address( $data ) {
+	if ( empty( $data['billing_country'] ) ) {
+		$data['billing_country'] = 'EG';
+	}
+	if ( empty( $data['billing_city'] ) ) {
+		$data['billing_city'] = '-';
+	}
+	if ( empty( $data['billing_postcode'] ) ) {
+		$data['billing_postcode'] = '00000';
+	}
+	if ( empty( $data['shipping_country'] ) ) {
+		$data['shipping_country'] = $data['billing_country'];
+	}
+	if ( empty( $data['shipping_city'] ) ) {
+		$data['shipping_city'] = $data['billing_city'];
+	}
+	if ( empty( $data['shipping_postcode'] ) ) {
+		$data['shipping_postcode'] = $data['billing_postcode'];
+	}
+	if ( empty( $data['shipping_state'] ) && ! empty( $data['billing_state'] ) ) {
+		$data['shipping_state'] = $data['billing_state'];
+	}
+	if ( empty( $data['shipping_address_1'] ) && ! empty( $data['billing_address_1'] ) ) {
+		$data['shipping_address_1'] = $data['billing_address_1'];
+	}
+	return $data;
+}
+
+/**
+ * Egypt locale: do not require city / postcode (hidden on checkout).
+ *
+ * @param array $locale Country locale settings.
+ * @return array
+ */
+add_filter( 'woocommerce_get_country_locale', 'grn_west_alex_egypt_locale', 20 );
+function grn_west_alex_egypt_locale( $locale ) {
+	if ( ! isset( $locale['EG'] ) || ! is_array( $locale['EG'] ) ) {
+		$locale['EG'] = array();
+	}
+	$locale['EG']['city']     = array(
+		'required' => false,
+		'hidden'   => true,
+	);
+	$locale['EG']['postcode'] = array(
+		'required' => false,
+		'hidden'   => true,
+	);
+	$locale['EG']['state']    = array(
+		'required' => true,
+		'label'    => 'المحافظة',
+	);
+	$locale['EG']['country']  = array(
+		'hidden' => true,
+	);
+	return $locale;
+}
+
+/**
+ * Default address fields: company / address_2 not required.
+ *
+ * @param array $fields Address fields.
+ * @return array
+ */
+add_filter( 'woocommerce_default_address_fields', 'grn_west_alex_default_address_fields', 20 );
+function grn_west_alex_default_address_fields( $fields ) {
+	foreach ( array( 'company', 'address_2', 'city', 'postcode' ) as $key ) {
+		if ( isset( $fields[ $key ] ) ) {
+			$fields[ $key ]['required'] = false;
+		}
+	}
+	if ( isset( $fields['state'] ) ) {
+		$fields['state']['label']    = 'المحافظة';
+		$fields['state']['required'] = true;
+	}
+	if ( isset( $fields['address_1'] ) ) {
+		$fields['address_1']['label'] = 'العنوان';
 	}
 	return $fields;
 }
 
 /**
- * Hide any lingering .grn-district-field markup from cache/theme.
+ * CSS fallback if theme/plugins re-inject hidden fields.
  */
-add_action( 'wp_head', 'grn_west_alex_hide_district_css', 50 );
-function grn_west_alex_hide_district_css() {
-	if ( ! function_exists( 'is_checkout' ) || ! is_checkout() ) {
+add_action( 'wp_head', 'grn_west_alex_hide_clutter_css', 50 );
+function grn_west_alex_hide_clutter_css() {
+	if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
 		return;
 	}
-	echo '<style id="grn-west-alex-hide-district">.grn-district-field,#billing_district_field,#shipping_district_field{display:none!important;}</style>';
+	echo '<style id="grn-checkout-simplify">'
+		. '#billing_company_field,#shipping_company_field,'
+		. '#billing_country_field,#shipping_country_field,'
+		. '#billing_address_2_field,#shipping_address_2_field,'
+		. '#billing_city_field,#shipping_city_field,'
+		. '#billing_postcode_field,#shipping_postcode_field,'
+		. '#billing_district_field,#shipping_district_field,'
+		. '.grn-district-field,.grn-checkout-hidden,'
+		. '#order_comments_field,.woocommerce-additional-fields{display:none!important;}'
+		. '</style>';
+}
+
+/**
+ * Ensure governorate (Select2) changes recalculate shipping.
+ */
+add_action( 'wp_footer', 'grn_west_alex_checkout_update_script', 40 );
+function grn_west_alex_checkout_update_script() {
+	if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+		return;
+	}
+	?>
+	<script type="text/javascript">
+	(function ($) {
+		function grnTriggerCheckout() {
+			$(document.body).trigger('update_checkout');
+		}
+		$(document.body).on('change', '#billing_state, #shipping_state', grnTriggerCheckout);
+		$(document.body).on('select2:select select2:clear', '#billing_state, #shipping_state', grnTriggerCheckout);
+	})(jQuery);
+	</script>
+	<?php
 }
 
 /**
